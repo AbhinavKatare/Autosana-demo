@@ -20,7 +20,7 @@ git diff upstream/staging..feat/action-result-outputs -- action.yml
 # 2. Run 1-call strict live smoke test on Groq (uses .env or explicit env vars)
 LLM_PROVIDER="groq" LLM_API_KEY="$GROQ_API_KEY" LLM_MODEL="<your-model>" bash scripts/smoke-test-live-llm.sh
 
-# 3. Run the 20-case eval suite on Groq with rate-limit spacing
+# 3. Run the 20-case simulated regression check on Groq with rate-limit spacing
 LLM_PROVIDER="groq" LLM_API_KEY="$GROQ_API_KEY" LLM_MODEL="<your-model>" EVAL_CASE_DELAY_SECONDS="3" EVAL_MIN_ACCURACY="0.80" bash evals/run.sh
 ```
 
@@ -141,4 +141,4 @@ bash scripts/run-local-3min-demo.sh
 - [ ] **0:00–0:20:** PR 1 (`feat/action-result-outputs`) — show `status`, counts, and `results-path`.
 - [ ] **0:20–0:55:** Run 1 (`APP_BUG`, `NEEDS_ATTENTION`, expanded `<details>` repro steps, red check) — disclose clearly: *"this part uses simulated fixtures"*.
 - [ ] **0:55–1:25:** Run 2 (`FLAKY` from **seeded** history, same PR comment updated in place, green check).
-- [ ] **1:25–2:00:** Live Autosana run (`DEMO_MODE=live`) + 20-case Groq eval results + close.
+- [ ] **1:25–2:00:** Live Autosana run (`DEMO_MODE=live`) + 20-case simulated regression check on Groq + close.
