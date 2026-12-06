@@ -64,7 +64,7 @@ jobs:
           if [ -z "$SCENARIO" ]; then
             SCENARIO=$(tr -d '[:space:]' < demo-scenario.txt)
           fi
-          nohup python3 _autosana-action/scripts/mock-autosana-server.py --fixture "$SCENARIO" --port 8787 > /tmp/mock-autosana.log 2>&1 &
+          nohup python3 scripts/mock-autosana-server.py --fixture "$SCENARIO" --port 8787 > /tmp/mock-autosana.log 2>&1 &
           sleep 1
 
       - name: Run Autosana CI (mock mode)

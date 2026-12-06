@@ -6,8 +6,8 @@
 #   (c) In-place PR comment update (PATCH on same comment ID) on Run 2 showing
 #       FLAKY / LIKELY_NOISE once .autosana/history.json has oscillating history.
 #
-# Uses real Anthropic API if ANTHROPIC_API_KEY + TRIAGE_LLM_MODEL are set, or
-# starts a tiny local stub server when offline so you can dry-run anytime.
+# Uses live Groq API if GROQ_API_KEY + TRIAGE_LLM_MODEL are set (anthropic is
+# mock-tested only; not live-verified), or starts a local stub server when offline.
 
 set -euo pipefail
 
@@ -130,9 +130,9 @@ else
   USE_LLM_MODEL="${TRIAGE_LLM_MODEL:?Set TRIAGE_LLM_MODEL when ANTHROPIC_API_KEY is set}"
 fi
 
-echo "=== RUN 1: Deliberately failing PR (confirmed_app_bug summary-only fixture) ==="
+echo "=== RUN 1: Simulated failing PR (confirmed_app_bug summary-only fixture) ==="
 printf 'app_bug\n' > "$OUT_DIR/state/llm_scenario.txt"
-"$PYTHON_BIN" "$ACTION_REPO/scripts/mock-autosana-server.py" --fixture confirmed_app_bug --port 8796 2>/dev/null &
+"$PYTHON_BIN" "$DEMO_DIR/scripts/mock-autosana-server.py" --fixture confirmed_app_bug --port 8796 2>/dev/null &
 MOCK1_PID=$!
 sleep 1
 
@@ -170,7 +170,7 @@ cat > "$OUT_DIR/state/history.json" <<'JSON'
 JSON
 
 printf 'flaky\n' > "$OUT_DIR/state/llm_scenario.txt"
-"$PYTHON_BIN" "$ACTION_REPO/scripts/mock-autosana-server.py" --fixture confirmed_flaky --port 8797 2>/dev/null &
+"$PYTHON_BIN" "$DEMO_DIR/scripts/mock-autosana-server.py" --fixture confirmed_flaky --port 8797 2>/dev/null &
 MOCK2_PID=$!
 sleep 1
 

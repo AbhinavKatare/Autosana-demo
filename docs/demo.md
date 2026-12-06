@@ -3,14 +3,14 @@
 This throwaway repository demonstrates the forked `autosana-ci` result outputs + `autosana-ci/triage` sub-action end-to-end without touching production application repos.
 
 It runs **two modes** in `.github/workflows/triage-demo.yml`:
-1. **Mock mode (`DEMO_MODE=mock`, default):** Boots `scripts/mock-autosana-server.py` inside the runner on `http://127.0.0.1:8787` using the upstream `api-url` input (`action.yml` lines 76–79) and serves **strictly confirmed-shape summary-only fixtures** (`confirmed_app_bug`, `confirmed_flaky` — `{id, name, status, url, summary}`, zero invented `steps` or `video_url` fields). GitHub Actions caches, `GITHUB_STEP_SUMMARY`, PR comments, and Anthropic API calls all run live.
-2. **Live mode (`DEMO_MODE=live`):** Runs against `https://backend.autosana.ai` with your own Autosana account (`AUTOSANA_KEY`, `AUTOSANA_APP_ID`, `AUTOSANA_URL`, `AUTOSANA_FLOW_IDS`) so you can show real production `/api/v1/runs/status` summaries alongside the deterministic mock scenarios.
+1. **Mock mode (`DEMO_MODE=mock`, default):** Boots `scripts/mock-autosana-server.py` inside the runner on `http://127.0.0.1:8787` using the upstream `api-url` input (`action.yml` lines 76–79) and serves **simulated summary-only status fixtures** (`confirmed_app_bug`, `confirmed_flaky` — `{id, name, status, url, summary}`). GitHub Actions caches, `GITHUB_STEP_SUMMARY`, PR comments, and your configured LLM (`groq`; note `anthropic` is mock-tested only and not live-verified) run live.
+2. **Live mode (`DEMO_MODE=live`):** Runs against `https://backend.autosana.ai` with your own Autosana account (`AUTOSANA_KEY`, `AUTOSANA_APP_ID`, `AUTOSANA_URL`, `AUTOSANA_FLOW_IDS`) so you can show real `/api/v1/runs/status` summaries alongside the simulated fixture scenarios.
 
 ---
 
-## Step 0 (Mandatory Before Recording): Verify Git History & Run Live Anthropic Smoke + Evals
+## Step 0 (Mandatory Before Recording): Verify Git History & Run Live Groq Smoke + Evals
 
-Because production `triage.sh` degrades LLM errors to `UNKNOWN` with a warning, **never record before verifying your live Anthropic key and pasting real eval numbers into PR 2**. Both commands below set `TRIAGE_STRICT_LLM=1` so any auth, header (`anthropic-version: 2026-10-21`), or schema issue fails loudly (`exit 1`):
+Because production `triage.sh` degrades LLM errors to `UNKNOWN` with a warning, **never record before verifying your live `GROQ_API_KEY` and pasting measured eval numbers**. Both commands below set `TRIAGE_STRICT_LLM=1` so any auth or schema issue fails loudly (`exit 1`):
 
 ```bash
 cd "d:/Company codes/autospy/autosana-ci-staging/autosana-ci-staging"
@@ -19,11 +19,11 @@ cd "d:/Company codes/autospy/autosana-ci-staging/autosana-ci-staging"
 git log --oneline | tail -3
 git diff upstream/staging..feat/action-result-outputs -- action.yml
 
-# 2. Run 1-call strict live smoke test (summary-only fixture, fails loudly on error)
-LLM_API_KEY="sk-ant-..." LLM_MODEL="<your-model>" bash scripts/smoke-test-live-llm.sh
+# 2. Run 1-call strict live smoke test on Groq (simulated summary-only fixture, fails loudly on error)
+LLM_PROVIDER="groq" LLM_API_KEY="$GROQ_API_KEY" LLM_MODEL="<your-model>" bash scripts/smoke-test-live-llm.sh
 
-# 3. Run the 20-case live eval suite and copy evals/latest-results.md into PR 2's body
-LLM_API_KEY="sk-ant-..." LLM_MODEL="<your-model>" EVAL_MIN_ACCURACY="0.80" bash evals/run.sh
+# 3. Run the 20-case eval suite on Groq with rate-limit spacing
+LLM_PROVIDER="groq" LLM_API_KEY="$GROQ_API_KEY" LLM_MODEL="<your-model>" EVAL_CASE_DELAY_SECONDS="3" EVAL_MIN_ACCURACY="0.80" bash evals/run.sh
 ```
 
 *(Fallback only if you ever move patches into a fresh clone of your GitHub fork:)*
@@ -106,7 +106,7 @@ What Run 2 shows:
 
 ### 5. Live Autosana Segment (Shows Real Production Summary Shape)
 
-Because real `/api/v1/runs/status` responses may only carry a short one-line `summary` (and unconfirmed fields like `steps` may be absent), run one workflow dispatch against your real Autosana web app to show honest live behavior:
+Because `/api/v1/runs/status` responses may only carry a short one-line `summary`, triage uses any per-flow detail the status response contains and the summary otherwise. Run one workflow dispatch against your own Autosana web app to show live behavior:
 
 ```bash
 gh secret set AUTOSANA_KEY -R <YOUR_GITHUB_USER>/autosana-triage-demo
@@ -131,7 +131,7 @@ bash scripts/run-local-3min-demo.sh
 ## Step-by-Step Screen-Recording Checklist (2-Minute Video)
 
 ### Pre-Recording Checklist
-- [ ] Run `scripts/smoke-test-live-llm.sh` and `evals/run.sh` with your real `ANTHROPIC_API_KEY`; paste the real table from `evals/latest-results.md` into PR 2's description.
+- [ ] Run `scripts/smoke-test-live-llm.sh` and `evals/run.sh` with `LLM_PROVIDER=groq` and your `GROQ_API_KEY`.
 - [ ] Run `gh cache delete --all -R <YOUR_GITHUB_USER>/autosana-triage-demo` before recording Run 1 so leftover rehearsal caches don't alter history counts.
 - [ ] Record one complete clean run beforehand and keep those completed GitHub tabs open as a fallback in case runner queues or LLM latency spike during recording.
 - [ ] Browser at **125% zoom**, **Do Not Disturb** enabled, terminal `clear`ed (zero secrets in scrollback).

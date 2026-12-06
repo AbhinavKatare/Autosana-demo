@@ -1,0 +1,69 @@
+name: "Triage Evals (Manual)"
+
+on:
+  workflow_dispatch:
+    inputs:
+      llm_provider:
+        description: "LLM provider: groq or anthropic"
+        required: false
+        default: "groq"
+        type: choice
+        options: [groq, anthropic]
+      llm_model:
+        description: "Model ID to evaluate (required, no default)"
+        required: true
+        type: string
+      case_delay_seconds:
+        description: "Delay in seconds between cases (respects rate limits)"
+        required: false
+        default: "3"
+        type: string
+      min_accuracy:
+        description: "Minimum accuracy threshold (0 to 1)"
+        required: false
+        default: "0.80"
+        type: string
+      input_cost_per_mtok:
+        description: "Input token price in USD per 1M tokens"
+        required: false
+        default: "3.00"
+        type: string
+      output_cost_per_mtok:
+        description: "Output token price in USD per 1M tokens"
+        required: false
+        default: "15.00"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  evals:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout forked autosana-ci evals branch
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ vars.FORK_REPO || 'YOUR_GITHUB_USERNAME/autosana-ci' }}
+          ref: ${{ vars.EVALS_REF || 'feat/triage-evals' }}
+
+      - name: Ensure jq is installed
+        run: jq --version
+
+      - name: Run 20-case triage eval suite
+        env:
+          LLM_PROVIDER: ${{ inputs.llm_provider }}
+          LLM_API_KEY: ${{ inputs.llm_provider == 'groq' && secrets.GROQ_API_KEY || secrets.TRIAGE_LLM_API_KEY }}
+          LLM_MODEL: ${{ inputs.llm_model }}
+          EVAL_CASE_DELAY_SECONDS: ${{ inputs.case_delay_seconds }}
+          EVAL_MIN_ACCURACY: ${{ inputs.min_accuracy }}
+          EVAL_INPUT_COST_PER_MTOK: ${{ inputs.input_cost_per_mtok }}
+          EVAL_OUTPUT_COST_PER_MTOK: ${{ inputs.output_cost_per_mtok }}
+        run: bash evals/run.sh
+
+      - name: Upload markdown report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: triage-eval-results
+          path: evals/latest-results.md
