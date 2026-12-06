@@ -118,8 +118,9 @@ jobs:
           mode: both
           fail-on: app-bug
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          llm-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
-          llm-model: ${{ vars.TRIAGE_LLM_MODEL }}
+          llm-provider: ${{ vars.LLM_PROVIDER || 'groq' }}
+          llm-api-key: ${{ (vars.LLM_PROVIDER || 'groq') == 'anthropic' && secrets.ANTHROPIC_API_KEY || secrets.GROQ_API_KEY }}
+          llm-model: ${{ vars.LLM_MODEL || vars.TRIAGE_LLM_MODEL }}
 
       - name: Save updated 20-run triage history
         if: always() && hashFiles('.autosana/history.json') != ''

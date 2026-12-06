@@ -3,48 +3,44 @@
 This throwaway repository demonstrates the forked `autosana-ci` result outputs + `autosana-ci/triage` sub-action end-to-end without touching production application repos.
 
 It runs **two modes** in `.github/workflows/triage-demo.yml`:
-1. **Mock mode (`DEMO_MODE=mock`, default):** Boots `scripts/mock-autosana-server.py` inside the runner on `http://127.0.0.1:8787` using the upstream `api-url` input (`action.yml` lines 76–79) and serves **simulated summary-only status fixtures** (`confirmed_app_bug`, `confirmed_flaky` — `{id, name, status, url, summary}`). GitHub Actions caches, `GITHUB_STEP_SUMMARY`, PR comments, and your configured LLM (`groq`; note `anthropic` is mock-tested only and not live-verified) run live.
-2. **Live mode (`DEMO_MODE=live`):** Runs against `https://backend.autosana.ai` with your own Autosana account (`AUTOSANA_KEY`, `AUTOSANA_APP_ID`, `AUTOSANA_URL`, `AUTOSANA_FLOW_IDS`) so you can show real `/api/v1/runs/status` summaries alongside the simulated fixture scenarios.
+1. **Mock mode (`DEMO_MODE=mock`, default):** Boots `scripts/mock-autosana-server.py` inside this repo on `http://127.0.0.1:8787` using the upstream `api-url` input (`action.yml` lines 76–79) and serves **simulated summary-only status fixtures** (`fixtures/status_confirmed_app_bug.json`, `fixtures/status_confirmed_flaky.json`). GitHub Actions caches, `GITHUB_STEP_SUMMARY`, PR comments, and your configured LLM (`groq`; `anthropic` is mock-tested only and not live-verified) run live.
+2. **Live mode (`DEMO_MODE=live`):** Runs against `https://backend.autosana.ai` with your own Autosana account (`AUTOSANA_KEY`, `AUTOSANA_APP_ID`, `AUTOSANA_URL`, `AUTOSANA_FLOW_IDS`) so you can show real `/api/v1/runs/status` responses alongside the simulated fixture scenarios.
 
 ---
 
-## Step 0 (Mandatory Before Recording): Verify Git History & Run Live Groq Smoke + Evals
-
-Because production `triage.sh` degrades LLM errors to `UNKNOWN` with a warning, **never record before verifying your live `GROQ_API_KEY` and pasting measured eval numbers**. Both commands below set `TRIAGE_STRICT_LLM=1` so any auth or schema issue fails loudly (`exit 1`):
+## Step 0: Verify Git History & Live Groq Smoke + Evals (Before Recording)
 
 ```bash
 cd "d:/Company codes/autospy/autosana-ci-staging/autosana-ci-staging"
 
-# 1. Confirm upstream commit history is intact (must show 6fa560c Initial commit)
+# 1. Confirm upstream commit history is intact
 git log --oneline | tail -3
 git diff upstream/staging..feat/action-result-outputs -- action.yml
 
-# 2. Run 1-call strict live smoke test on Groq (simulated summary-only fixture, fails loudly on error)
+# 2. Run 1-call strict live smoke test on Groq (uses .env or explicit env vars)
 LLM_PROVIDER="groq" LLM_API_KEY="$GROQ_API_KEY" LLM_MODEL="<your-model>" bash scripts/smoke-test-live-llm.sh
 
 # 3. Run the 20-case eval suite on Groq with rate-limit spacing
 LLM_PROVIDER="groq" LLM_API_KEY="$GROQ_API_KEY" LLM_MODEL="<your-model>" EVAL_CASE_DELAY_SECONDS="3" EVAL_MIN_ACCURACY="0.80" bash evals/run.sh
 ```
 
-*(Fallback only if you ever move patches into a fresh clone of your GitHub fork:)*
-```bash
-# Only needed if a directory lacks upstream history:
-git format-patch upstream/staging..feat/triage-flakiness-history -o /tmp/triage-patches
-# Inside fresh fork clone: git checkout -b feat/triage-flakiness-history upstream/staging && git am /tmp/triage-patches/*.patch
-```
-
 ---
 
 ## Full GitHub PR Demo in 3 Minutes
 
-### 1. Push the 3 stacked branches to your `autosana-ci` fork (30s)
+### 1. Push the contribution branches to your `autosana-ci` fork (never push `archive/*`)
 
-*(Uses `set-url ... || add` so it succeeds whether or not `origin` already exists:)*
 ```bash
 cd "d:/Company codes/autospy/autosana-ci-staging/autosana-ci-staging"
 FORK_URL="https://github.com/<YOUR_GITHUB_USER>/autosana-ci.git"
 git remote set-url origin "$FORK_URL" 2>/dev/null || git remote add origin "$FORK_URL"
-git push -u origin feat/action-result-outputs feat/triage-action feat/triage-flakiness-history
+git push -u origin \
+  feat/action-result-outputs \
+  feat/triage-core \
+  feat/triage-pr-comment \
+  feat/triage-flakiness-history \
+  feat/triage-evals \
+  feat/ci-shellcheck-triage
 ```
 
 ### 2. Create & configure the throwaway GitHub repo (45s)
@@ -53,15 +49,17 @@ git push -u origin feat/action-result-outputs feat/triage-action feat/triage-fla
 cd "d:/Company codes/autospy/autosana-triage-demo"
 gh repo create <YOUR_GITHUB_USER>/autosana-triage-demo --public --source=. --remote=origin --push
 
-gh secret set ANTHROPIC_API_KEY -R <YOUR_GITHUB_USER>/autosana-triage-demo
+gh secret set GROQ_API_KEY -R <YOUR_GITHUB_USER>/autosana-triage-demo
+# Optional if you also want to test Anthropic:
+# gh secret set ANTHROPIC_API_KEY -R <YOUR_GITHUB_USER>/autosana-triage-demo
+
 gh variable set FORK_REPO --body "<YOUR_GITHUB_USER>/autosana-ci" -R <YOUR_GITHUB_USER>/autosana-triage-demo
 gh variable set FORK_REF --body "feat/triage-flakiness-history" -R <YOUR_GITHUB_USER>/autosana-triage-demo
-gh variable set TRIAGE_LLM_MODEL --body "<your-model>" -R <YOUR_GITHUB_USER>/autosana-triage-demo
+gh variable set LLM_PROVIDER --body "groq" -R <YOUR_GITHUB_USER>/autosana-triage-demo
+gh variable set LLM_MODEL --body "openai/gpt-oss-120b" -R <YOUR_GITHUB_USER>/autosana-triage-demo
 ```
 
-### 3. Clear any rehearsal caches, then trigger Run 1 — Failing PR (`APP_BUG`) (45s)
-
-Rehearsal runs write `.autosana/history.json` to GitHub Actions cache. Always wipe caches before your clean take, and use **single quotes** on the commit message so `$0` in `$0.00` is not expanded by Bash:
+### 3. Clear caches, then trigger Run 1 — Failing PR (`confirmed_app_bug` fixture)
 
 ```bash
 gh cache delete --all -R <YOUR_GITHUB_USER>/autosana-triage-demo || true
@@ -78,9 +76,7 @@ What Run 1 shows:
 - **(a) Job Summary (`GITHUB_STEP_SUMMARY`):** Verdict `NEEDS_ATTENTION`, `App bugs: 1`, failed-flows table classifying `Pay With Card` as `APP_BUG`, and collapsible `<details>` repro steps.
 - **(b) PR Comment:** A single `<!-- autosana-triage -->` comment created on the PR, and the workflow step exits `1` because `fail-on: app-bug` caught `APP_BUG`.
 
-### 4. Trigger Run 2 — Seeded History -> `FLAKY` / `LIKELY_NOISE` (45s)
-
-Seed 3 prior runs (`pass -> fail -> pass`) in `demo-seed-history.json` (wipe the Run 1 cache first so the workflow loads the seeded file cleanly) and switch to `confirmed_flaky`:
+### 4. Clear caches, then trigger Run 2 — Seeded History -> `FLAKY` / `LIKELY_NOISE`
 
 ```bash
 gh cache delete --all -R <YOUR_GITHUB_USER>/autosana-triage-demo || true
@@ -102,20 +98,28 @@ What Run 2 shows:
 - **(c) Second Run (`FLAKY` from seeded history + in-place PR comment upsert):**
   - `triage/lib/history.sh` appends the current `fail` onto the seeded `[pass, fail, pass]` sequence (`flip_count: 3`, `failure_rate: 0.5` -> `FLAKY`). Say **"seeded history"** explicitly on camera.
   - The **existing** `<!-- autosana-triage -->` PR comment updates in place via `PATCH` (still 1 comment total on the PR).
-  - Run verdict becomes `LIKELY_NOISE` (when model confidence >= 0.7) and the check turns **green** under `fail-on: app-bug`.
+  - Run verdict becomes `LIKELY_NOISE` and the check turns **green** under `fail-on: app-bug`.
 
-### 5. Live Autosana Segment (Shows Real Production Summary Shape)
+---
 
-Because `/api/v1/runs/status` responses may only carry a short one-line `summary`, triage uses any per-flow detail the status response contains and the summary otherwise. Run one workflow dispatch against your own Autosana web app to show live behavior:
+## Live Autosana Run Checklist (Real Account, Real Status Response)
 
-```bash
-gh secret set AUTOSANA_KEY -R <YOUR_GITHUB_USER>/autosana-triage-demo
-gh variable set AUTOSANA_APP_ID --body "<your-web-app-id>" -R <YOUR_GITHUB_USER>/autosana-triage-demo
-gh variable set AUTOSANA_URL --body "<your-preview-url>" -R <YOUR_GITHUB_USER>/autosana-triage-demo
-gh variable set AUTOSANA_FLOW_IDS --body "<your-failing-flow-uuid>" -R <YOUR_GITHUB_USER>/autosana-triage-demo
+Use this checklist to run the forked action against your own Autosana account with a deliberately broken test app, inspect the real `/api/v1/runs/status` JSON, and save a sanitized copy:
 
-gh workflow run triage-demo.yml -f demo_mode=live -R <YOUR_GITHUB_USER>/autosana-triage-demo
-```
+- [ ] **1. Configure Autosana secrets & vars in `autosana-triage-demo`:**
+  ```bash
+  gh secret set AUTOSANA_KEY -R <YOUR_GITHUB_USER>/autosana-triage-demo
+  gh variable set AUTOSANA_APP_ID --body "<your-web-app-id>" -R <YOUR_GITHUB_USER>/autosana-triage-demo
+  gh variable set AUTOSANA_URL --body "<your-deliberately-broken-url>" -R <YOUR_GITHUB_USER>/autosana-triage-demo
+  gh variable set AUTOSANA_FLOW_IDS --body "<your-flow-uuid>" -R <YOUR_GITHUB_USER>/autosana-triage-demo
+  ```
+- [ ] **2. Trigger the live run:**
+  ```bash
+  gh workflow run triage-demo.yml -f demo_mode=live -R <YOUR_GITHUB_USER>/autosana-triage-demo
+  ```
+- [ ] **3. Download or inspect `$RUNNER_TEMP/autosana-results-<batch-id>.json`** (for example by adding a temporary `actions/upload-artifact@v4` step for `steps.pick.outputs.results-path` on your private test run, then deleting the artifact after).
+- [ ] **4. Scrub any account-specific tokens, emails, or internal URLs** from the downloaded JSON (`jq 'del(.. | .token?) '` and check with `grep -E 'http|@|key'`), then save it locally as `fixtures/live_autosana_sanitized.json` (never commit secrets).
+- [ ] **5. Record the exact keys actually returned** (`jq '{top: keys, group: (.run_groups[0] | keys), run: (.run_groups[0].runs[0] | keys), summary: (.summary | keys)}' fixtures/live_autosana_sanitized.json`) so you know whether `steps`, `duration`, or `video_url` are present in production.
 
 ---
 
@@ -130,21 +134,11 @@ bash scripts/run-local-3min-demo.sh
 
 ## Step-by-Step Screen-Recording Checklist (2-Minute Video)
 
-### Pre-Recording Checklist
-- [ ] Run `scripts/smoke-test-live-llm.sh` and `evals/run.sh` with `LLM_PROVIDER=groq` and your `GROQ_API_KEY`.
-- [ ] Run `gh cache delete --all -R <YOUR_GITHUB_USER>/autosana-triage-demo` before recording Run 1 so leftover rehearsal caches don't alter history counts.
-- [ ] Record one complete clean run beforehand and keep those completed GitHub tabs open as a fallback in case runner queues or LLM latency spike during recording.
-- [ ] Browser at **125% zoom**, **Do Not Disturb** enabled, terminal `clear`ed (zero secrets in scrollback).
-- [ ] **Never recite scripted confidence or accuracy numbers from memory**—read the actual confidence, token counts, and eval score shown on your screen.
-- [ ] Pre-open 5 tabs:
-  1. **Tab 1:** Fork PR 1 diff (`feat/action-result-outputs` — `+29` lines in `entrypoint.sh` + 6 outputs in `action.yml`).
-  2. **Tab 2:** Throwaway PR after **Run 1** (`APP_BUG` comment + red `fail-on: app-bug` check + Job Summary).
-  3. **Tab 3:** Throwaway PR after **Run 2** (same comment updated in place via `PATCH`, **seeded** `FLAKY` history, green check).
-  4. **Tab 4:** Live `DEMO_MODE=live` Job Summary against real Autosana (showing how triage handles real production one-line `summary` strings, degrading thin summaries to `UNKNOWN` rather than guessing).
-  5. **Tab 5:** `evals/latest-results.md` + Bats test summary (`269` baseline -> `279` PR 1 -> `387` PR 2 -> `393` PR 3).
-
-### Recording Steps
-- [ ] **0:00–0:20:** Tab 1 — Show PR 1's minimal output additions (`status`, counts, `results-path` in `RUNNER_TEMP`).
-- [ ] **0:20–0:55:** Tab 2 — Show Run 1 (`APP_BUG`, `NEEDS_ATTENTION`, expanded `<details>` repro steps, red check), reading the live confidence score off the table.
-- [ ] **0:55–1:25:** Tab 3 — Show Run 2 with **seeded** `[pass, fail, pass]` history: point out the in-place `PATCH` on the same PR comment, the code-enforced `FLAKY` gate in `prompt.sh`, and the green check.
-- [ ] **1:25–2:00:** Tab 4 & Tab 5 — Show the live Autosana run + your real 20-case eval table, note what was live vs mocked, and close with the status-schema question for maintainers.
+- [ ] Run `gh cache delete --all -R <YOUR_GITHUB_USER>/autosana-triage-demo` before recording so rehearsal caches don't pollute history.
+- [ ] Keep one completed clean run open in browser tabs as a fallback.
+- [ ] Browser at **125% zoom**, **Do Not Disturb** enabled, terminal `clear`ed.
+- [ ] **Read live numbers off your screen** (never recite scripted confidence scores).
+- [ ] **0:00–0:20:** PR 1 (`feat/action-result-outputs`) — show `status`, counts, and `results-path`.
+- [ ] **0:20–0:55:** Run 1 (`APP_BUG`, `NEEDS_ATTENTION`, expanded `<details>` repro steps, red check) — disclose clearly: *"this part uses simulated fixtures"*.
+- [ ] **0:55–1:25:** Run 2 (`FLAKY` from **seeded** history, same PR comment updated in place, green check).
+- [ ] **1:25–2:00:** Live Autosana run (`DEMO_MODE=live`) + 20-case Groq eval results + close.

@@ -121,13 +121,19 @@ export GITHUB_EVENT_NAME="push"
 export PR_NUMBER="12"
 export GITHUB_TOKEN="ghs_local_demo_token_0000000000"
 
-if [ -z "${ANTHROPIC_API_KEY:-}" ]; then
+if [ -z "${GROQ_API_KEY:-}" ] && [ -z "${ANTHROPIC_API_KEY:-}" ]; then
   export ANTHROPIC_API_URL="http://127.0.0.1:8795"
+  USE_PROVIDER="anthropic"
   USE_LLM_KEY="sk-ant-offline-demo-0000000000"
   USE_LLM_MODEL="demo-stub-model"
+elif [ -n "${GROQ_API_KEY:-}" ]; then
+  USE_PROVIDER="groq"
+  USE_LLM_KEY="$GROQ_API_KEY"
+  USE_LLM_MODEL="${LLM_MODEL:-${TRIAGE_LLM_MODEL:?Set LLM_MODEL or TRIAGE_LLM_MODEL when GROQ_API_KEY is set}}"
 else
+  USE_PROVIDER="anthropic"
   USE_LLM_KEY="$ANTHROPIC_API_KEY"
-  USE_LLM_MODEL="${TRIAGE_LLM_MODEL:?Set TRIAGE_LLM_MODEL when ANTHROPIC_API_KEY is set}"
+  USE_LLM_MODEL="${LLM_MODEL:-${TRIAGE_LLM_MODEL:?Set LLM_MODEL or TRIAGE_LLM_MODEL when ANTHROPIC_API_KEY is set}}"
 fi
 
 echo "=== RUN 1: Simulated failing PR (confirmed_app_bug summary-only fixture) ==="
@@ -148,7 +154,7 @@ kill "$MOCK1_PID" 2>/dev/null || true
 R1_PATH=$(grep '^results-path=' "$OUT_DIR/run1/autosana.out" | cut -d= -f2-)
 set +e
 RESULTS_PATH="$R1_PATH" HISTORY_PATH="$OUT_DIR/state/history.json" \
-  LLM_API_KEY="$USE_LLM_KEY" LLM_MODEL="$USE_LLM_MODEL" \
+  LLM_PROVIDER="$USE_PROVIDER" LLM_API_KEY="$USE_LLM_KEY" LLM_MODEL="$USE_LLM_MODEL" \
   MODE="both" FAIL_ON="app-bug" \
   RUNNER_TEMP="$OUT_DIR/run1" GITHUB_OUTPUT="$OUT_DIR/run1/triage.out" \
   GITHUB_STEP_SUMMARY="$OUT_DIR/run1/summary.md" \
@@ -185,7 +191,7 @@ kill "$MOCK2_PID" 2>/dev/null || true
 
 R2_PATH=$(grep '^results-path=' "$OUT_DIR/run2/autosana.out" | cut -d= -f2-)
 RESULTS_PATH="$R2_PATH" HISTORY_PATH="$OUT_DIR/state/history.json" \
-  LLM_API_KEY="$USE_LLM_KEY" LLM_MODEL="$USE_LLM_MODEL" \
+  LLM_PROVIDER="$USE_PROVIDER" LLM_API_KEY="$USE_LLM_KEY" LLM_MODEL="$USE_LLM_MODEL" \
   MODE="both" FAIL_ON="app-bug" \
   RUNNER_TEMP="$OUT_DIR/run2" GITHUB_OUTPUT="$OUT_DIR/run2/triage.out" \
   GITHUB_STEP_SUMMARY="$OUT_DIR/run2/summary.md" \
