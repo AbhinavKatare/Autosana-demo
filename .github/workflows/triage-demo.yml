@@ -1,0 +1,129 @@
+name: "Autosana + AI Triage Demo"
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      demo_mode:
+        description: "'mock' (uses mock-autosana-server.py) or 'live' (calls real Autosana API)"
+        required: false
+        default: "mock"
+        type: choice
+        options: [mock, live]
+      scenario:
+        description: "Mock fixture when demo_mode=mock (overrides demo-scenario.txt)"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  e2e-and-triage:
+    runs-on: ubuntu-24.04
+    env:
+      # Set repository variable FORK_REPO to "<your-github-username>/autosana-ci"
+      FORK_REPO: ${{ vars.FORK_REPO || 'YOUR_GITHUB_USERNAME/autosana-ci' }}
+      FORK_REF: ${{ vars.FORK_REF || 'feat/triage-flakiness-history' }}
+      DEMO_MODE: ${{ inputs.demo_mode || vars.AUTOSANA_DEMO_MODE || 'mock' }}
+    steps:
+      - name: Checkout demo repository
+        uses: actions/checkout@v4
+
+      - name: Checkout forked autosana-ci action
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.FORK_REPO }}
+          ref: ${{ env.FORK_REF }}
+          path: _autosana-action
+
+      - name: Restore rolling 20-run triage history
+        uses: actions/cache/restore@v4
+        with:
+          path: .autosana/history.json
+          key: triage-${{ github.ref_name }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            triage-${{ github.ref_name }}-
+            triage-main-
+
+      - name: Seed prior pass/fail history when demo-seed-history.json is present
+        run: |
+          if [ ! -f .autosana/history.json ] && [ -f demo-seed-history.json ]; then
+            mkdir -p .autosana
+            cp demo-seed-history.json .autosana/history.json
+            echo "Seeded initial oscillating history from demo-seed-history.json"
+          fi
+
+      - name: Start local mock Autosana server (mock mode only)
+        if: env.DEMO_MODE == 'mock'
+        run: |
+          SCENARIO="${{ inputs.scenario }}"
+          if [ -z "$SCENARIO" ]; then
+            SCENARIO=$(tr -d '[:space:]' < demo-scenario.txt)
+          fi
+          nohup python3 _autosana-action/scripts/mock-autosana-server.py --fixture "$SCENARIO" --port 8787 > /tmp/mock-autosana.log 2>&1 &
+          sleep 1
+
+      - name: Run Autosana CI (mock mode)
+        id: autosana_mock
+        if: env.DEMO_MODE == 'mock'
+        continue-on-error: true
+        uses: ./_autosana-action
+        with:
+          api-key: demo-mock-key
+          api-url: http://127.0.0.1:8787
+          platform: web
+          app-id: demo-shop-web
+          url: https://demo.example.com
+          flow-ids: uuid-demo-1
+          wait: true
+
+      - name: Run Autosana CI (live Autosana account mode)
+        id: autosana_live
+        if: env.DEMO_MODE == 'live'
+        continue-on-error: true
+        uses: ./_autosana-action
+        with:
+          api-key: ${{ secrets.AUTOSANA_KEY }}
+          platform: web
+          app-id: ${{ vars.AUTOSANA_APP_ID }}
+          url: ${{ vars.AUTOSANA_URL }}
+          flow-ids: ${{ vars.AUTOSANA_FLOW_IDS }}
+          wait: true
+
+      - name: Select results-path from active mode
+        id: pick
+        if: always()
+        run: |
+          if [ "$DEMO_MODE" = "live" ]; then
+            printf 'results-path=%s\n' "${{ steps.autosana_live.outputs.results-path }}" >> "$GITHUB_OUTPUT"
+            printf 'batch-id=%s\n' "${{ steps.autosana_live.outputs.batch-id }}" >> "$GITHUB_OUTPUT"
+          else
+            printf 'results-path=%s\n' "${{ steps.autosana_mock.outputs.results-path }}" >> "$GITHUB_OUTPUT"
+            printf 'batch-id=%s\n' "${{ steps.autosana_mock.outputs.batch-id }}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Triage failed Autosana flows (Job Summary + PR Comment)
+        id: triage
+        if: always() && steps.pick.outputs.results-path != ''
+        env:
+          BATCH_ID: ${{ steps.pick.outputs.batch-id }}
+        uses: ./_autosana-action/triage
+        with:
+          results-path: ${{ steps.pick.outputs.results-path }}
+          history-path: .autosana/history.json
+          mode: both
+          fail-on: app-bug
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          llm-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
+          llm-model: ${{ vars.TRIAGE_LLM_MODEL }}
+
+      - name: Save updated 20-run triage history
+        if: always() && hashFiles('.autosana/history.json') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: .autosana/history.json
+          key: triage-${{ github.ref_name }}-${{ github.run_id }}-${{ github.run_attempt }}
