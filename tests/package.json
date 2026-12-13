@@ -1,0 +1,12 @@
+{
+  "name": "agent-injection-bench-tests",
+  "private": true,
+  "version": "0.1.0",
+  "scripts": {
+    "test": "playwright test",
+    "test:unit": "node --test canary.test.js scenarios_1_6.test.js scenarios_7_12.test.js"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.50.0"
+  }
+}

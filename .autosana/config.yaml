@@ -1,0 +1,4 @@
+apps:
+  web:
+    app_id: agent-injection-bench
+default_platform: web

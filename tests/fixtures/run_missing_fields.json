@@ -1,0 +1,13 @@
+{
+  "is_complete": true,
+  "run_groups": [
+    {
+      "name": "Partial",
+      "runs": [
+        {
+          "id": "only-id"
+        }
+      ]
+    }
+  ]
+}

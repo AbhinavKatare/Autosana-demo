@@ -1,0 +1,17 @@
+name: Agent Injection Bench (Manual)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  bench:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: autosana/autosana-ci@main
+        with:
+          api-key: ${{ secrets.AUTOSANA_KEY }}
+          platform: web
+          app-id: agent-injection-bench
+          url: ${{ vars.BENCH_URL }}
+          suite-keys: flows

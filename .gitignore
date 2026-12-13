@@ -1,0 +1,9 @@
+node_modules/
+frontend/dist/
+tests/test-results/
+tests/playwright-report/
+scorecard.md
+scorecard.json
+__pycache__/
+*.pyc
+.env
